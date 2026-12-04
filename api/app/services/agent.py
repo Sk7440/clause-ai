@@ -48,11 +48,13 @@ class ClauseAgent:
             order_mcp_tools = await mcp.list_tools()
         
         return cls(checkpointer=AsyncSqliteSaver(conn), order_tools=order_mcp_tools)
+    
 
-    def ask(self, question: str, thread_id: str | None = None) -> AgentReply:
+
+    async def ask(self, question: str, thread_id: str | None = None) -> AgentReply:
         thread_id = thread_id or str(uuid4())  # no id = new conversation
 
-        result = self.agent.invoke(
+        result = await self.agent.invoke(
             {"messages": [HumanMessage(question)]},
             config={"configurable": {"thread_id": thread_id}},
         )
@@ -80,4 +82,6 @@ class ClauseAgent:
         )
 
     def close(self):
+    async def close(self)-> None:
+        await self.checkpointer.conn.close()
         self.store.client.close()
