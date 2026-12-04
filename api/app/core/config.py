@@ -6,14 +6,13 @@ from langchain_core.embeddings import Embeddings
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from qdrant_client import QdrantClient
 
-
 # api/.env
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="RAG_", env_file=ENV_FILE, extra="ignore"
+        env_prefix="CLAUSE_", env_file=ENV_FILE, extra="ignore"
     )
 
     # App
@@ -49,28 +48,28 @@ class Settings(BaseSettings):
 
     # Qdrant
     collection_name: str = "shop_handbook"
-    qdrant_path: str = "./vector_stores"
+    qdrant_path: str = "./vector_store"
     qdrant_url: str | None = None
 
     # Prompts
     system_prompt_version: str = "v1"
+
+    # PostgreSQL Database
+    database_uri: str = ""
 
 
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
 
-def get_embeddings(settings: Settings) -> Embeddings:
-    kwargs = {}
-    if settings.embed_provider == "google_genai":
-        kwargs["output_dimensionality"] = settings.embed_dim
 
+def get_embeddings(settings: Settings) -> Embeddings:
     return init_embeddings(
         model=settings.embed_model,
         provider=settings.embed_provider,
-        api_key=settings.chat_api_key or None,
-        **kwargs,
     )
+
+
 def get_qdrant_client(settings: Settings) -> QdrantClient:
     if settings.qdrant_url:
         return QdrantClient(url=settings.qdrant_url)

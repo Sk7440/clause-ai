@@ -1,18 +1,26 @@
 from pathlib import Path
 
-# from pypdf import PdfReader
-from langchain_community.document_loaders import PyPDFLoader
+import pypdf
 from langchain_core.documents import Document
+from langchain_qdrant import FastEmbedSparse, QdrantVectorStore, RetrievalMode
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_qdrant import QdrantVectorStore, RetrievalMode, FastEmbedSparse
-from qdrant_client.models import Distance, VectorParams, SparseVectorParams
+from qdrant_client.models import Distance, SparseVectorParams, VectorParams
 
 from app.core.config import get_embeddings, get_qdrant_client, get_settings
 from app.rag.cleaning import remove_internal
 
 
 def load(path: Path) -> list[Document]:
-    return PyPDFLoader(path).load()
+    """One Document per PDF page (same metadata keys PyPDFLoader produced)."""
+    reader = pypdf.PdfReader(path)
+    return [
+        Document(
+            page_content=page.extract_text() or "",
+            metadata={"source": str(path), "page": i},
+        )
+        for i, page in enumerate(reader.pages)
+    ]
+
 
 def ingest(path: str | None = None) -> int:
     settings = get_settings()
@@ -41,7 +49,7 @@ def ingest(path: str | None = None) -> int:
     actual_dim = len(embed.embed_query("dimension check"))
     if actual_dim != settings.embed_dim:
         raise ValueError(
-            f"RAG_EMBED_DIM is {settings.embed_dim}, "
+            f"CLAUSE_EMBED_DIM is {settings.embed_dim}, "
             f"but {settings.embed_model} returns {actual_dim} dimensions"
         )
 
@@ -54,8 +62,10 @@ def ingest(path: str | None = None) -> int:
 
         client.create_collection(
             collection_name=settings.collection_name,
-            vectors_config={"dense": VectorParams(size=settings.embed_dim, distance=Distance.COSINE)},
-            sparse_vectors_config={"sparse": SparseVectorParams()}
+            vectors_config={
+                "dense": VectorParams(size=settings.embed_dim, distance=Distance.COSINE)
+            },
+            sparse_vectors_config={"sparse": SparseVectorParams()},
         )
 
         vector_store = QdrantVectorStore(
@@ -65,7 +75,7 @@ def ingest(path: str | None = None) -> int:
             sparse_embedding=FastEmbedSparse(model_name="Qdrant/bm25"),
             retrieval_mode=RetrievalMode.HYBRID,
             vector_name="dense",
-            sparse_vector_name="sparse"
+            sparse_vector_name="sparse",
         )
         vector_store.add_documents(chunks)
     finally:
