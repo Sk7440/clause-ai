@@ -29,3 +29,8 @@ api/memory.db
 
 api/memory.db*
 **/__pycache__/
+
+
+
+# claude
+.claude/

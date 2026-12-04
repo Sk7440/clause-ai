@@ -6,12 +6,12 @@ from langchain.messages import AIMessage, HumanMessage, ToolMessage,AIMessageChu
 # from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver 
 
-
+from app.rag.vector_store import get_vector_store
 from app.core.config import get_settings
 from app.llm.models import get_chat_model
 from app.middleware.stacks import default_stack
 from app.prompts.loader import get_prompt
-from app.rag.vectorstore import get_vector_store
+from app.rag.vector_store import get_vector_store
 from app.schemas.agent import AgentReply, Source, ToolCall
 from app.tools.knowledge.handbook import file_search
 from app.tools.mcp.orders import orders_mcp
@@ -21,10 +21,10 @@ from app.tools.mcp.orders import orders_mcp
 
 
 class ClauseAgent:
-    def __init__(self,checkpointer: AsyncSqliteSaver ,order_tools: list) -> None:
+    def __init__(self, checkpointer: AsyncSqliteSaver, order_tools: list):
+        self.settings = get_settings()
         self.checkpointer = checkpointer
         self.order_tools = order_tools
-        self.settings = get_settings()
         self.store = get_vector_store(settings=self.settings)
 
         self.agent = create_agent(
@@ -33,14 +33,9 @@ class ClauseAgent:
                 file_search(store=self.store, top_k=self.settings.top_k),
                 *order_tools
             ],
-            system_prompt=get_prompt(
-                name="support/system", version=self.settings.system_prompt_version
-            ),
-            middleware=default_stack(self.settings),
-            checkpointer=checkpointer,
         )
     @classmethod
-    async def create(cls) ->None:
+    async def create(cls) -> "ClauseAgent":
         conn = await aiosqlite.connect(database="memory.db")
         checkpointer = AsyncSqliteSaver(conn)
         # MCP CLient for order tools
@@ -54,7 +49,7 @@ class ClauseAgent:
     async def ask(self, question: str, thread_id: str | None = None) -> AgentReply:
         thread_id = thread_id or str(uuid4())  # no id = new conversation
 
-        result = await self.agent.invoke(
+        result = await self.agent.ainvoke(
             {"messages": [HumanMessage(question)]},
             config={"configurable": {"thread_id": thread_id}},
         )
@@ -81,7 +76,6 @@ class ClauseAgent:
             sources=sources,
         )
 
-    def close(self):
-    async def close(self)-> None:
-        await self.checkpointer.conn.close()
-        self.store.client.close()
+async def close(self)-> None:
+    await self.checkpointer.conn.close()
+    await self.store.client.close()
