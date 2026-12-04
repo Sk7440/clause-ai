@@ -1,9 +1,11 @@
-import sqlite3
+import aiosqlite
 from uuid import uuid4
 
 from langchain.agents import create_agent
-from langchain.messages import AIMessage, HumanMessage, ToolMessage
-from langgraph.checkpoint.sqlite import SqliteSaver
+from langchain.messages import AIMessage, HumanMessage, ToolMessage,AIMessageChunk
+# from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver 
+
 
 from app.core.config import get_settings
 from app.llm.models import get_chat_model
@@ -12,13 +14,16 @@ from app.prompts.loader import get_prompt
 from app.rag.vectorstore import get_vector_store
 from app.schemas.agent import AgentReply, Source, ToolCall
 from app.tools.knowledge.handbook import file_search
+from app.tools.mcp.orders import orders_mcp
 
-conn = sqlite3.connect("memory.db", check_same_thread=False)
-checkpointer = SqliteSaver(conn)
+# conn = sqlite3.connect("memory.db", check_same_thread=False)
+# checkpointer = SqliteSaver(conn)
 
 
 class ClauseAgent:
-    def __init__(self):
+    def __init__(self,checkpointer: AsyncSqliteSaver ,order_tools: list) -> None:
+        self.checkpointer = checkpointer
+        self.order_tools = order_tools
         self.settings = get_settings()
         self.store = get_vector_store(settings=self.settings)
 
@@ -26,6 +31,7 @@ class ClauseAgent:
             model=get_chat_model(settings=self.settings),
             tools=[
                 file_search(store=self.store, top_k=self.settings.top_k),
+                *order_tools
             ],
             system_prompt=get_prompt(
                 name="support/system", version=self.settings.system_prompt_version
@@ -33,6 +39,15 @@ class ClauseAgent:
             middleware=default_stack(self.settings),
             checkpointer=checkpointer,
         )
+    @classmethod
+    async def create(cls) ->None:
+        conn = await aiosqlite.connect(database="memory.db")
+        checkpointer = AsyncSqliteSaver(conn)
+        # MCP CLient for order tools
+        async with orders_mcp() as mcp:
+            order_mcp_tools = await mcp.list_tools()
+        
+        return cls(checkpointer=AsyncSqliteSaver(conn), order_tools=order_mcp_tools)
 
     def ask(self, question: str, thread_id: str | None = None) -> AgentReply:
         thread_id = thread_id or str(uuid4())  # no id = new conversation
